@@ -43,6 +43,8 @@ public static class ElasticsearchServiceExtensions
             o.MinVectorScore = Double(configuration["SEARCH_HYBRID_MIN_VECTOR_SCORE"] ?? configuration["Search:Hybrid:MinVectorScore"], 0.72);
             o.CandidateMultiplier = Int(configuration["SEARCH_HYBRID_CANDIDATE_MULTIPLIER"] ?? configuration["Search:Hybrid:CandidateMultiplier"], 3);
             o.MaxCandidates = Int(configuration["SEARCH_HYBRID_MAX_CANDIDATES"] ?? configuration["Search:Hybrid:MaxCandidates"], 600);
+            o.MaxConcurrentEmbeddings = Int(configuration["SEARCH_HYBRID_MAX_CONCURRENT_EMBEDDINGS"] ?? configuration["Search:Hybrid:MaxConcurrentEmbeddings"], 4);
+            o.EmbeddingQueueTimeoutMs = Int(configuration["SEARCH_HYBRID_EMBEDDING_QUEUE_TIMEOUT_MS"] ?? configuration["Search:Hybrid:EmbeddingQueueTimeoutMs"], 200);
         });
 
         services.AddSingleton(sp =>

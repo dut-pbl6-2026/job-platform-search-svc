@@ -92,6 +92,77 @@ public class QueryEmbedderTests
         Assert.Single(client.Batches);
     }
 
+    [Fact]
+    public async Task Query_waiting_longer_than_the_queue_timeout_for_a_slot_is_reported_unavailable()
+    {
+        var client = new BlockingEmbeddingClient();
+        var embedder = Build(client, options: new HybridSearchOptions { MaxConcurrentEmbeddings = 1, EmbeddingQueueTimeoutMs = 50 });
+
+        var inFlight = embedder.EmbedQueryAsync("first query");
+        await client.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var busy = await Assert.ThrowsAsync<EmbeddingUnavailableException>(() => embedder.EmbedQueryAsync("second query"));
+        client.Release.SetResult();
+        await inFlight;
+
+        Assert.Contains("busy", busy.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(["first query"], client.Texts);
+    }
+
+    [Fact]
+    public async Task Cached_query_is_answered_while_every_slot_is_busy()
+    {
+        var client = new BlockingEmbeddingClient();
+        var embedder = Build(client, options: new HybridSearchOptions { MaxConcurrentEmbeddings = 1, EmbeddingQueueTimeoutMs = 50 });
+        client.Release.SetResult();
+        await embedder.EmbedQueryAsync("cached query");
+
+        client.Reset();
+        var inFlight = embedder.EmbedQueryAsync("slow query");
+        await client.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var cached = await embedder.EmbedQueryAsync("cached query");
+        client.Release.SetResult();
+        await inFlight;
+
+        Assert.Equal(new float[] { 12, 1, 0 }, cached);
+    }
+
+    [Fact]
+    public void Max_concurrent_embeddings_must_be_positive()
+    {
+        var options = new HybridSearchOptions { MaxConcurrentEmbeddings = 0 };
+
+        Assert.Throws<InvalidOperationException>(options.Validate);
+    }
+
+    /// <summary>Holds every embed call until <see cref="Release"/> completes; vectors are [length, 1, 0].</summary>
+    private sealed class BlockingEmbeddingClient : IEmbeddingClient
+    {
+        public TaskCompletionSource Started { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public List<string> Texts { get; } = new();
+
+        public void Reset()
+        {
+            Started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Texts.Clear();
+        }
+
+        public Task<EmbeddingModelInfo> GetModelInfoAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new EmbeddingModelInfo("fake-model", 3));
+
+        public async Task<IReadOnlyList<float[]>> EmbedAsync(IReadOnlyList<string> texts, CancellationToken cancellationToken = default)
+        {
+            lock (Texts)
+                Texts.AddRange(texts);
+            Started.TrySetResult();
+            await Release.Task;
+            return texts.Select(t => new float[] { t.Length, 1f, 0f }).ToArray();
+        }
+    }
+
     private sealed class ThrowingCache : IDistributedCache
     {
         public byte[]? Get(string key) => throw new InvalidOperationException("redis down");
