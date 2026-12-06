@@ -69,6 +69,8 @@ public static class ElasticsearchServiceExtensions
         services.AddHttpClient<IEmbeddingClient, AiEmbeddingClient>(c => c.Timeout = TimeSpan.FromSeconds(60));
 
         services.AddSingleton<ElasticsearchInitializer>();
+        // Query embeddings (hybrid keyword, semantic text) are cached in the same IDistributedCache as results.
+        services.AddSingleton<QueryEmbedder>();
         services.AddSingleton<ISearchService, ElasticsearchService>();
 
         // PBL6-19: Redis cache (5m TTL) with in-memory fallback for local/test.
