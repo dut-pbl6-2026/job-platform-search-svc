@@ -43,7 +43,8 @@ public class HybridSearchServiceTests
 
     private static (ElasticsearchService Service, ScriptedInvoker Invoker, FakeEmbeddingClient Embeddings) Build(
         Func<string, string> respond,
-        HybridSearchOptions? hybrid = null)
+        HybridSearchOptions? hybrid = null,
+        bool cacheQueryEmbeddings = false)
     {
         var invoker = new ScriptedInvoker(respond);
         var settings = new ElasticsearchClientSettings(
@@ -56,7 +57,15 @@ public class HybridSearchServiceTests
             Options.Create(new ElasticsearchOptions { Index = "jobs" }),
             embeddings,
             NullLogger<ElasticsearchService>.Instance,
-            Options.Create(hybrid ?? new HybridSearchOptions()));
+            Options.Create(hybrid ?? new HybridSearchOptions()),
+            cacheQueryEmbeddings
+                ? new QueryEmbedder(
+                    embeddings,
+                    new Microsoft.Extensions.Caching.Distributed.MemoryDistributedCache(
+                        Options.Create(new Microsoft.Extensions.Caching.Memory.MemoryDistributedCacheOptions())),
+                    Options.Create(hybrid ?? new HybridSearchOptions()),
+                    NullLogger<QueryEmbedder>.Instance)
+                : null);
         return (service, invoker, embeddings);
     }
 
@@ -105,6 +114,17 @@ public class HybridSearchServiceTests
             else
                 excludes.GetString().Should().Be("embedding");
         }
+    }
+
+    [Fact]
+    public async Task RepeatedKeyword_EmbedsTheQueryOnce_WhenQueryEmbeddingsAreCached()
+    {
+        var (service, _, embeddings) = Build(_ => NoHits, cacheQueryEmbeddings: true);
+
+        await service.SearchJobsAsync(new SearchQuery(Keyword: "Java", Page: 0, Size: 20));
+        await service.SearchJobsAsync(new SearchQuery(Keyword: "Java", Page: 1, Size: 20));
+
+        embeddings.Batches.Should().HaveCount(1);
     }
 
     [Fact]

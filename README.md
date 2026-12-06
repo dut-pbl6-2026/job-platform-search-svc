@@ -69,6 +69,8 @@ client parameter: the web and mobile apps need no change.
 | Semantic-add floor | `SEARCH_HYBRID_MIN_VECTOR_SCORE` | `0.72` |
 | Candidates per page | `SEARCH_HYBRID_CANDIDATE_MULTIPLIER` | `3` |
 | Candidate cap | `SEARCH_HYBRID_MAX_CANDIDATES` | `600` |
+| Concurrent query embeddings | `SEARCH_HYBRID_MAX_CONCURRENT_EMBEDDINGS` | `4` |
+| Wait for an embedding slot (ms) | `SEARCH_HYBRID_EMBEDDING_QUEUE_TIMEOUT_MS` | `200` |
 
 ```bash
 # Hybrid ordering: the IT jobs should lead, and the location filter must still apply.

@@ -86,7 +86,8 @@ var indexName = builder.Configuration["ELASTICSEARCH_INDEX"]
 - `appsettings.Development.json` MAY point to `localhost` **only** for local-dev convenience; never commit real passwords.
 - The single source of truth for all env values is `../job-platform-infra/envs/.env.dev.example` — use `mise run sync-env` to pull it.
 - Required env vars for this service: `ELASTICSEARCH_URL`, `ELASTICSEARCH_INDEX`, `REDIS_URL`, `AI_SERVICE_URL`, `AI_INTERNAL_TOKEN_FOR_SEARCH` (this service's bearer for ai-svc `/api/internal/embed`, named `<CALLEE>_INTERNAL_TOKEN_FOR_<CALLER>`; unset => every embedding call fails).
-- Optional hybrid tuning (defaults in parentheses): `SEARCH_HYBRID_ENABLED` (true), `SEARCH_HYBRID_KEYWORD_WEIGHT` (0.4), `SEARCH_HYBRID_VECTOR_WEIGHT` (0.6), `SEARCH_HYBRID_MIN_VECTOR_SCORE` (0.72), `SEARCH_HYBRID_CANDIDATE_MULTIPLIER` (3), `SEARCH_HYBRID_MAX_CANDIDATES` (600). A negative weight pair or 0/0 fails startup.
+- Optional hybrid tuning (defaults in parentheses): `SEARCH_HYBRID_ENABLED` (true), `SEARCH_HYBRID_KEYWORD_WEIGHT` (0.4), `SEARCH_HYBRID_VECTOR_WEIGHT` (0.6), `SEARCH_HYBRID_MIN_VECTOR_SCORE` (0.72), `SEARCH_HYBRID_CANDIDATE_MULTIPLIER` (3), `SEARCH_HYBRID_MAX_CANDIDATES` (600), `SEARCH_HYBRID_MAX_CONCURRENT_EMBEDDINGS` (4), `SEARCH_HYBRID_EMBEDDING_QUEUE_TIMEOUT_MS` (200). A negative weight pair or 0/0 fails startup.
+- Query embeddings (hybrid keyword and semantic text) go through `QueryEmbedder`: normalised text (trim, single spaces, lower-case, diacritics kept), cached 24 h in the search `IDistributedCache` under `search:emb:{model}:{dim}:{sha256}` (queries up to 256 chars), and at most `SEARCH_HYBRID_MAX_CONCURRENT_EMBEDDINGS` cache misses at once. A query that waits longer than the queue timeout is treated as embedding unavailable: hybrid answers with keywords only, semantic returns 503. Index-time document embedding does not go through it.
 
 ## 2026 best practice (NFR `MAINT`)
 
