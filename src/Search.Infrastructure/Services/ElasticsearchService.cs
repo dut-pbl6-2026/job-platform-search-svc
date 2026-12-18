@@ -19,6 +19,7 @@ public class ElasticsearchService : ISearchService
     private readonly ElasticsearchOptions _options;
     private readonly HybridSearchOptions _hybrid;
     private readonly IEmbeddingClient _embeddings;
+    private readonly QueryEmbedder? _queryEmbedder;
     private readonly ILogger<ElasticsearchService> _logger;
 
     // kNN candidates per returned hit: higher is more accurate and slower (ES num_candidates).
@@ -30,7 +31,8 @@ public class ElasticsearchService : ISearchService
         IOptions<ElasticsearchOptions> options,
         IEmbeddingClient embeddings,
         ILogger<ElasticsearchService> logger,
-        IOptions<HybridSearchOptions>? hybrid = null)
+        IOptions<HybridSearchOptions>? hybrid = null,
+        QueryEmbedder? queryEmbedder = null)
     {
         _client = client;
         _options = options.Value;
@@ -38,8 +40,15 @@ public class ElasticsearchService : ISearchService
         if (_hybrid.Enabled)
             _hybrid.Validate();
         _embeddings = embeddings;
+        _queryEmbedder = queryEmbedder;
         _logger = logger;
     }
+
+    // Query text goes through the cached embedder when it is registered (the host always registers it).
+    private async Task<float[]> EmbedQueryAsync(string text, CancellationToken cancellationToken) =>
+        _queryEmbedder is not null
+            ? await _queryEmbedder.EmbedQueryAsync(text, cancellationToken)
+            : (await _embeddings.EmbedAsync([text], cancellationToken))[0];
 
     public async Task<SearchResult<JobDocument>> SearchJobsAsync(SearchQuery query, CancellationToken cancellationToken = default)
     {
@@ -113,7 +122,7 @@ public class ElasticsearchService : ISearchService
         float[] vector;
         try
         {
-            vector = (await _embeddings.EmbedAsync([keyword], cancellationToken))[0];
+            vector = await EmbedQueryAsync(keyword, cancellationToken);
         }
         catch (EmbeddingUnavailableException ex)
         {
@@ -397,7 +406,7 @@ public class ElasticsearchService : ISearchService
             : response.Hits.Count;
     public async Task<IReadOnlyList<SemanticJobHit>> SearchSemanticAsync(string text, int size, CancellationToken cancellationToken = default)
     {
-        var vector = (await _embeddings.EmbedAsync([text], cancellationToken))[0];
+        var vector = await EmbedQueryAsync(text, cancellationToken);
 
         var response = await _client.SearchAsync<JobDocument>(s => s
             .Index(_options.Index)

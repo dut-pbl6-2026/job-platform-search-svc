@@ -39,6 +39,18 @@ public class HybridSearchOptions
     /// </summary>
     public int MaxCandidates { get; set; } = 600;
 
+    /// <summary>
+    /// Query embeddings ai-svc may compute at once for this instance (the CPU model also scores CVs).
+    /// A cached query never takes a slot.
+    /// </summary>
+    public int MaxConcurrentEmbeddings { get; set; } = 4;
+
+    /// <summary>
+    /// How long a query waits for a free slot. Past it, hybrid search answers with keywords only and the
+    /// semantic endpoint returns 503.
+    /// </summary>
+    public int EmbeddingQueueTimeoutMs { get; set; } = 200;
+
     /// <summary>Fail-fast validation: a bad weight pair must stop startup, not silently rank with 0/0.</summary>
     public void Validate()
     {
@@ -52,5 +64,15 @@ public class HybridSearchOptions
             throw new InvalidOperationException("Search:Hybrid:CandidateMultiplier must be at least 1.");
         if (MaxCandidates < 1)
             throw new InvalidOperationException("Search:Hybrid:MaxCandidates must be at least 1.");
+        ValidateEmbeddingLimits();
+    }
+
+    /// <summary>Checked by the query embedder even when hybrid ranking is off (the semantic endpoint still embeds).</summary>
+    public void ValidateEmbeddingLimits()
+    {
+        if (MaxConcurrentEmbeddings < 1)
+            throw new InvalidOperationException("Search:Hybrid:MaxConcurrentEmbeddings must be at least 1.");
+        if (EmbeddingQueueTimeoutMs < 0)
+            throw new InvalidOperationException("Search:Hybrid:EmbeddingQueueTimeoutMs must not be negative.");
     }
 }
