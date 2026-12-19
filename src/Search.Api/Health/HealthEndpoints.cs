@@ -17,7 +17,7 @@ public static class HealthEndpoints
 
     public static WebApplication MapSearchHealth(this WebApplication app)
     {
-        // REL-06: cheap liveness — no dependencies; contract used by Render healthCheckPath.
+        // REL-06: cheap liveness — no dependencies; contract used by the container healthcheck.
         app.MapGet("/health", () => Results.Ok(new { status = "ok", service = ObservabilityExtensions.ServiceName }))
            .WithTags("Health")
            .ExcludeFromDescription();
