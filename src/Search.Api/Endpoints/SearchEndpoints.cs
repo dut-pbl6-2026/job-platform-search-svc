@@ -63,14 +63,15 @@ public static class SearchEndpoints
                 });
             }
 
-            var from = page * size;
-            if (from > 500)
+            // long: a huge page would overflow int to a negative offset and pass the check.
+            var from = (long)page * size;
+            if (from > SearchQuery.MaxOffset)
             {
                 return Results.BadRequest(new ProblemDetails
                 {
                     Status = StatusCodes.Status400BadRequest,
                     Title = "Pagination limit exceeded",
-                    Detail = "Offset (page * size) must not exceed 500. Use a more specific query to narrow results."
+                    Detail = $"Offset (page * size) must not exceed {SearchQuery.MaxOffset}. Use a more specific query to narrow results."
                 });
             }
 
