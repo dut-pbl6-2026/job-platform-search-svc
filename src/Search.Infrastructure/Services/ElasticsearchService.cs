@@ -4,6 +4,7 @@ using Elastic.Clients.Elasticsearch.QueryDsl;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
 using SourceFilter = Elastic.Clients.Elasticsearch.Core.Search.SourceFilter;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Options;
@@ -304,6 +305,14 @@ public class ElasticsearchService : ISearchService
             });
         }
 
+        // Region filter: the location must name one of the region's places (VietnamRegions).
+        //    With location as well, a job must satisfy both.
+        var places = VietnamRegions.PlacesIn(query.NormalizedRegion);
+        if (places.Count > 0)
+        {
+            filters.Add(RegionQuery(places));
+        }
+
         // Status filter (Default: Active — matches backend JobStatus enum)
         filters.Add(new TermQuery(Infer.Field<JobDocument>(f => f.Status)) { Value = "Active" });
 
@@ -390,6 +399,60 @@ public class ElasticsearchService : ISearchService
 
         return filters;
     }
+
+    // JSON name of JobDocument.Location. The region clause is raw JSON, so the client cannot infer it.
+    private const string LocationField = "location";
+
+    /// <summary>
+    /// The region filter: the location must contain one of the region's place names as consecutive
+    /// words (same analyzer, so accents and case do not matter). Intervals rather than match_phrase,
+    /// so a place can exclude the longer name it hides in: "Huế" must not match "Nguyễn Huệ" yet must
+    /// still match "Nguyễn Huệ, Huế".
+    /// </summary>
+    /// <remarks>
+    /// Client 8.13.0 cannot write an intervals query (its IntervalsQuery has no field), so the
+    /// clause is sent as a wrapper query, which Elasticsearch decodes and runs as written.
+    /// </remarks>
+    private static Query RegionQuery(IReadOnlyList<RegionPlace> places)
+    {
+        var region = new JsonObject
+        {
+            ["bool"] = new JsonObject
+            {
+                ["should"] = new JsonArray(places.Select(PlaceIntervals).ToArray<JsonNode?>()),
+                ["minimum_should_match"] = 1
+            }
+        };
+
+        return new WrapperQuery
+        {
+            Query = Convert.ToBase64String(Encoding.UTF8.GetBytes(region.ToJsonString()))
+        };
+    }
+
+    private static JsonObject PlaceIntervals(RegionPlace place)
+    {
+        var match = Phrase(place.Name);
+        if (place.NotWithin is not null)
+        {
+            match["filter"] = new JsonObject
+            {
+                ["not_contained_by"] = new JsonObject { ["match"] = Phrase(place.NotWithin) }
+            };
+        }
+
+        return new JsonObject
+        {
+            ["intervals"] = new JsonObject { [LocationField] = new JsonObject { ["match"] = match } }
+        };
+    }
+
+    private static JsonObject Phrase(string text) => new()
+    {
+        ["query"] = text,
+        ["max_gaps"] = 0,
+        ["ordered"] = true
+    };
 
     private static readonly SourceConfig EmbeddingExcluded =
         new(new SourceFilter { Excludes = "embedding" });

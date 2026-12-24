@@ -38,6 +38,23 @@ public class SearchCacheTests
     }
 
     [Fact]
+    public void BuildKey_EachRegion_HasItsOwnKey()
+    {
+        var keys = new[] { null, "north", "central", "south" }
+            .Select(r => RedisSearchCache.BuildKey(new SearchQuery(Region: r)))
+            .ToArray();
+
+        keys.Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public void BuildKey_RegionCase_DoesNotMatter()
+    {
+        RedisSearchCache.BuildKey(new SearchQuery(Region: " North "))
+            .Should().Be(RedisSearchCache.BuildKey(new SearchQuery(Region: "north")));
+    }
+
+    [Fact]
     public void BuildKey_DifferentSkills_ShouldReturnDifferentKey()
     {
         var q1 = new SearchQuery(Keyword: "dev", Skills: "C#");

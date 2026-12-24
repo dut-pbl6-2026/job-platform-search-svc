@@ -136,7 +136,8 @@ public class RedisSearchCache : ISearchCache
             query.MatchAllSkills ? SearchQuery.SkillOpAnd : SearchQuery.SkillOpOr,
             query.NormalizedPage.ToString(),
             query.NormalizedSize.ToString(),
-            query.SortBy?.Trim().ToLowerInvariant() ?? "");
+            query.SortBy?.Trim().ToLowerInvariant() ?? "",
+            query.NormalizedRegion ?? "");
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
         return hash;
     }

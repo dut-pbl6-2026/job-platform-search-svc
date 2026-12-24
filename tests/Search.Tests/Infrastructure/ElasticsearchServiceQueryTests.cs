@@ -21,6 +21,15 @@ public class ElasticsearchServiceQueryTests
 
     private static async Task<JsonElement> SentFilters(SearchQuery query)
     {
+        var bodies = await SentBodies(query);
+
+        // A keyword query sends two requests (BM25 + kNN); the filters live on the BM25 one.
+        return bodies.Single(b => b.TryGetProperty("query", out _))
+            .GetProperty("query").GetProperty("bool").GetProperty("filter");
+    }
+
+    private static async Task<IReadOnlyList<JsonElement>> SentBodies(SearchQuery query)
+    {
         var bodies = new List<byte[]>();
         var settings = new ElasticsearchClientSettings(
                 new SingleNodePool(new Uri("http://localhost:9200")),
@@ -42,18 +51,27 @@ public class ElasticsearchServiceQueryTests
 
         await service.SearchJobsAsync(query);
 
-        // A keyword query now sends two requests (BM25 + kNN); the filters live on the BM25 one.
-        byte[]? bm25;
         lock (bodies)
-            bm25 = bodies.Single(b =>
+            return bodies.Select(b =>
             {
                 using var parsed = JsonDocument.Parse(b);
-                return parsed.RootElement.TryGetProperty("query", out _);
-            });
-
-        using var doc = JsonDocument.Parse(bm25!);
-        return doc.RootElement.GetProperty("query").GetProperty("bool").GetProperty("filter").Clone();
+                return parsed.RootElement.Clone();
+            }).ToArray();
     }
+
+    // The region filter travels as a wrapper query (base64 JSON): a bool with one "should" per place name.
+    private static JsonElement RegionClause(JsonElement filters) =>
+        Unwrap(Clauses(filters, "wrapper").Single()).GetProperty("bool");
+
+    private static JsonElement Unwrap(JsonElement wrapper)
+    {
+        var json = Convert.FromBase64String(wrapper.GetProperty("query").GetString()!);
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.Clone();
+    }
+
+    private static JsonElement[] Items(JsonElement element) =>
+        element.ValueKind == JsonValueKind.Array ? element.EnumerateArray().ToArray() : [element];
 
     // The client writes a single filter clause as an object and several as an array.
     private static IEnumerable<JsonElement> Clauses(JsonElement filters, string kind) =>
@@ -118,5 +136,65 @@ public class ElasticsearchServiceQueryTests
         var filters = await SentFilters(new SearchQuery());
 
         TermValues(filters, "status").Should().Equal("Active");
+    }
+
+    [Fact]
+    public async Task Region_IsOnePhrasePerPlaceName_AnyOfWhichMatches()
+    {
+        var filters = await SentFilters(new SearchQuery(Region: "Central"));
+
+        var region = RegionClause(filters);
+        region.GetProperty("minimum_should_match").GetRawText().Trim('"').Should().Be("1");
+        var names = Items(region.GetProperty("should"))
+            .Select(s => s.GetProperty("intervals").GetProperty("location").GetProperty("match"))
+            .ToArray();
+        names.Select(m => m.GetProperty("query").GetString())
+            .Should().Equal(VietnamRegions.PlacesIn(VietnamRegions.Central).Select(p => p.Name));
+        names.Should().AllSatisfy(m =>
+        {
+            m.GetProperty("max_gaps").GetInt32().Should().Be(0);
+            m.GetProperty("ordered").GetBoolean().Should().BeTrue();
+        });
+    }
+
+    [Fact]
+    public async Task Region_ProvinceNamedLikeAStreet_DoesNotMatchInsideTheStreet()
+    {
+        var filters = await SentFilters(new SearchQuery(Region: "central"));
+
+        var hue = Items(RegionClause(filters).GetProperty("should"))
+            .Select(s => s.GetProperty("intervals").GetProperty("location").GetProperty("match"))
+            .Single(m => m.GetProperty("query").GetString() == "Huế");
+        hue.GetProperty("filter").GetProperty("not_contained_by").GetProperty("match")
+            .GetProperty("query").GetString().Should().Be("Nguyễn Huệ");
+    }
+
+    [Fact]
+    public async Task NoRegion_AddsNoRegionClause()
+    {
+        var filters = await SentFilters(new SearchQuery(Location: "Hà Nội"));
+
+        Clauses(filters, "wrapper").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RegionAndLocation_AreBothRequired()
+    {
+        var filters = await SentFilters(new SearchQuery(Location: "Quận 1", Region: "south"));
+
+        Clauses(filters, "match_phrase").Should().ContainSingle();
+        RegionClause(filters);
+    }
+
+    [Fact]
+    public async Task Region_AlsoFiltersTheVectorSearch()
+    {
+        var bodies = await SentBodies(new SearchQuery(Keyword: "kế toán", Region: "north"));
+
+        var knn = bodies.Single(b => b.TryGetProperty("knn", out _)).GetProperty("knn");
+        Items(knn).Should().AllSatisfy(k =>
+            Items(k.GetProperty("filter")).Where(f => f.TryGetProperty("wrapper", out _))
+                .Select(f => Unwrap(f.GetProperty("wrapper")).GetRawText())
+                .Should().ContainSingle().Which.Should().Contain("\"intervals\""));
     }
 }
