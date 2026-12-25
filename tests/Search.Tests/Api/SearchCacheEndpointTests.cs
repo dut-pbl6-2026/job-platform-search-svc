@@ -75,7 +75,9 @@ public class SearchCacheEndpointTests : IClassFixture<ApiTestFactory>
         using (var scope = customFactory.Services.CreateScope())
         {
             var cache = scope.ServiceProvider.GetRequiredService<ISearchCache>();
-            await cache.SetAsync(new SearchQuery(Keyword: "primed"), primed);
+            var query = new SearchQuery(Keyword: "primed");
+            var miss = await cache.GetAsync(query);
+            await cache.SetAsync(query, miss.Generation, primed);
         }
 
         // Act

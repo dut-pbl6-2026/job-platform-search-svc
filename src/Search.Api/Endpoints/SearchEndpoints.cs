@@ -93,13 +93,13 @@ public static class SearchEndpoints
             // NOT run for cached results — it would rewrite the same value and
             // reset the TTL on every hit.
             var cached = await cache.GetAsync(searchQuery, cancellationToken);
-            if (cached is not null)
+            if (cached.Result is not null)
             {
-                return Results.Ok(JobSearchResponseDto.FromResult(cached));
+                return Results.Ok(JobSearchResponseDto.FromResult(cached.Result));
             }
 
             var result = await searchService.SearchJobsAsync(searchQuery, cancellationToken);
-            await cache.SetAsync(searchQuery, result, cancellationToken);
+            await cache.SetAsync(searchQuery, cached.Generation, result, cancellationToken);
 
             return Results.Ok(JobSearchResponseDto.FromResult(result));
         })
