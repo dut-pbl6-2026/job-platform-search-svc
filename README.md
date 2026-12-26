@@ -8,7 +8,7 @@ Prerequisites: `mise`, Elasticsearch with the `analysis-icu` plugin and Redis (b
 
 ```bash
 mise trust && mise install
-# export the variables below, then:
+mise run sync-env     # writes .env; or export the variables below
 mise run run          # http://localhost:5003/health
 ```
 
@@ -22,7 +22,7 @@ Tests against a real Elasticsearch run only when `SEARCH_TEST_ELASTICSEARCH_URL`
 
 ## Configuration
 
-The service reads environment variables only; it does not load `.env`. `mise run sync-env` (bash, with the infra repo cloned next to this one) writes `.env` with the dev values.
+`mise run run` loads the repo-root `.env` if it exists (its values override exported variables); a bare `dotnet run` does not. `mise run sync-env` (with the infra repo cloned next to this one; Git for Windows on Windows) writes `.env` with the dev values.
 
 | Variable | Notes |
 |---|---|
