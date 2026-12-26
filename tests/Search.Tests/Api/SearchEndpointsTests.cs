@@ -289,6 +289,56 @@ public class SearchEndpointsTests : IClassFixture<ApiTestFactory>
     }
 
     [Fact]
+    public async Task SearchJobs_WithRegion_PassesItToQuery()
+    {
+        var mockSearchService = new Mock<ISearchService>();
+        SearchQuery? capturedQuery = null;
+
+        mockSearchService
+            .Setup(s => s.SearchJobsAsync(It.IsAny<SearchQuery>(), It.IsAny<CancellationToken>()))
+            .Callback<SearchQuery, CancellationToken>((q, _) => capturedQuery = q)
+            .ReturnsAsync(SearchResult<JobDocument>.Empty(0, 20));
+
+        var client = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton(mockSearchService.Object);
+            });
+        }).CreateClient();
+
+        var response = await client.GetAsync("/api/search/jobs?region=North&location=C%E1%BA%A7u%20Gi%E1%BA%A5y");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        capturedQuery.Should().NotBeNull();
+        capturedQuery!.NormalizedRegion.Should().Be(VietnamRegions.North);
+        capturedQuery.Location.Should().Be("Cầu Giấy");
+    }
+
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("Mi%E1%BB%81n%20B%E1%BA%AFc")]
+    [InlineData("north,south")]
+    public async Task SearchJobs_InvalidRegion_Returns400(string region)
+    {
+        var mockSearchService = new Mock<ISearchService>();
+        var client = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton(mockSearchService.Object);
+            });
+        }).CreateClient();
+
+        var response = await client.GetAsync($"/api/search/jobs?region={region}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        mockSearchService.Verify(
+            s => s.SearchJobsAsync(It.IsAny<SearchQuery>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
     public async Task SearchJobs_InvalidSkillOp_Returns400()
     {
         var client = _factory.CreateClient();

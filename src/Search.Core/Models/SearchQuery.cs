@@ -12,9 +12,13 @@ public record SearchQuery(
     int Page = 0,
     int Size = 20,
     string? SortBy = null,
-    string? SkillOp = null
+    string? SkillOp = null,
+    string? Region = null
 )
 {
+    /// <summary>north, central or south (<see cref="VietnamRegions"/>); null when blank or unknown.</summary>
+    public string? NormalizedRegion => VietnamRegions.Normalize(Region);
+
     /// <summary>Accepted values of <see cref="SkillOp"/> (api-conventions §4). Default is OR.</summary>
     public const string SkillOpAnd = "and";
     public const string SkillOpOr = "or";

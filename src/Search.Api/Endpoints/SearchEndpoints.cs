@@ -26,6 +26,7 @@ public static class SearchEndpoints
             [FromQuery] decimal? maxSalary,
             [FromQuery] string? skills,
             [FromQuery] string? skillOp,
+            [FromQuery] string? region,
             [FromQuery] int page = 0,
             [FromQuery] int size = 20,
             [FromQuery] string? sortBy = null,
@@ -63,6 +64,16 @@ public static class SearchEndpoints
                 });
             }
 
+            if (!VietnamRegions.IsValid(region))
+            {
+                return Results.BadRequest(new ProblemDetails
+                {
+                    Status = StatusCodes.Status400BadRequest,
+                    Title = "Invalid region",
+                    Detail = "region must be 'north', 'central' or 'south'."
+                });
+            }
+
             // long: a huge page would overflow int to a negative offset and pass the check.
             var from = (long)page * size;
             if (from > SearchQuery.MaxOffset)
@@ -87,7 +98,8 @@ public static class SearchEndpoints
                 Page: page,
                 Size: size,
                 SortBy: sortBy,
-                SkillOp: skillOp
+                SkillOp: skillOp,
+                Region: region
             );
 
             // Cache-aside with early return on hit (review B-1): SetAsync must
