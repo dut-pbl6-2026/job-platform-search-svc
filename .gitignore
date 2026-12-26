@@ -6,3 +6,5 @@ obj/
 .env.bak.*
 mise.toml.local
 INFISICAL_TOKEN
+TestResults/
+__pycache__/
