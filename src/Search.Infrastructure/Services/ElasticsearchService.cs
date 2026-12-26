@@ -291,6 +291,25 @@ public class ElasticsearchService : ISearchService
         // to the vector side in HybridSearchAsync.
         .MinimumShouldMatch("100%");
 
+    /// <summary>
+    /// <paramref name="range"/> on one salary end, or that end is missing while the other is set
+    /// (an open-ended salary such as "from 30M").
+    /// </summary>
+    private static Query SalaryBound(Query range, Field missing, Field present) =>
+        Query.Bool(new BoolQuery
+        {
+            Should =
+            [
+                range,
+                Query.Bool(new BoolQuery
+                {
+                    MustNot = [Query.Exists(new ExistsQuery { Field = missing })],
+                    Filter = [Query.Exists(new ExistsQuery { Field = present })],
+                }),
+            ],
+            MinimumShouldMatch = 1,
+        });
+
     /// <summary>Filters shared by the BM25 and kNN retrievers (and the pre-hybrid single query).</summary>
     private static IReadOnlyList<Query> BuildFilters(SearchQuery query)
     {
@@ -354,19 +373,24 @@ public class ElasticsearchService : ISearchService
         //    Job has salary range [SalaryMin, SalaryMax].
         //    Overlap: user's [min,max] must intersect with job's [min,max].
         //    So: SalaryMax >= userMin AND SalaryMin <= userMax
+        //    A missing end is open: "from 30M" (no SalaryMax) matches any minimum filter and
+        //    "up to 15M" (no SalaryMin) any maximum filter. A job with neither ("negotiable")
+        //    still matches no salary filter.
+        var salaryMin = Infer.Field<JobDocument>(f => f.SalaryMin!);
+        var salaryMax = Infer.Field<JobDocument>(f => f.SalaryMax!);
         if (query.MinSalary.HasValue)
         {
-            filters.Add(Query.Range(new RangeQuery(new NumberRangeQuery(Infer.Field<JobDocument>(f => f.SalaryMax!))
-            {
-                Gte = (double)query.MinSalary.Value
-            })));
+            filters.Add(SalaryBound(
+                Query.Range(new RangeQuery(new NumberRangeQuery(salaryMax) { Gte = (double)query.MinSalary.Value })),
+                missing: salaryMax,
+                present: salaryMin));
         }
         if (query.MaxSalary.HasValue)
         {
-            filters.Add(Query.Range(new RangeQuery(new NumberRangeQuery(Infer.Field<JobDocument>(f => f.SalaryMin!))
-            {
-                Lte = (double)query.MaxSalary.Value
-            })));
+            filters.Add(SalaryBound(
+                Query.Range(new RangeQuery(new NumberRangeQuery(salaryMin) { Lte = (double)query.MaxSalary.Value })),
+                missing: salaryMin,
+                present: salaryMax));
         }
 
         // Skills filter — skillOp=or (default): Terms, any requested skill matches.

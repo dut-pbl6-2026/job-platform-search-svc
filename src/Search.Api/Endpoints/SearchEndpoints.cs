@@ -74,14 +74,15 @@ public static class SearchEndpoints
                 });
             }
 
-            var from = page * size;
-            if (from > 500)
+            // long: a huge page would overflow int to a negative offset and pass the check.
+            var from = (long)page * size;
+            if (from > SearchQuery.MaxOffset)
             {
                 return Results.BadRequest(new ProblemDetails
                 {
                     Status = StatusCodes.Status400BadRequest,
                     Title = "Pagination limit exceeded",
-                    Detail = "Offset (page * size) must not exceed 500. Use a more specific query to narrow results."
+                    Detail = $"Offset (page * size) must not exceed {SearchQuery.MaxOffset}. Use a more specific query to narrow results."
                 });
             }
 
@@ -105,13 +106,13 @@ public static class SearchEndpoints
             // NOT run for cached results — it would rewrite the same value and
             // reset the TTL on every hit.
             var cached = await cache.GetAsync(searchQuery, cancellationToken);
-            if (cached is not null)
+            if (cached.Result is not null)
             {
-                return Results.Ok(JobSearchResponseDto.FromResult(cached));
+                return Results.Ok(JobSearchResponseDto.FromResult(cached.Result));
             }
 
             var result = await searchService.SearchJobsAsync(searchQuery, cancellationToken);
-            await cache.SetAsync(searchQuery, result, cancellationToken);
+            await cache.SetAsync(searchQuery, cached.Generation, result, cancellationToken);
 
             return Results.Ok(JobSearchResponseDto.FromResult(result));
         })

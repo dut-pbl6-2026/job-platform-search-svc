@@ -34,29 +34,34 @@ public class RedisSearchCache : ISearchCache
         _logger = logger;
     }
 
-    public async Task<SearchResult<JobDocument>?> GetAsync(SearchQuery query, CancellationToken ct = default)
+    public async Task<SearchCacheLookup> GetAsync(SearchQuery query, CancellationToken ct = default)
     {
-        var key = await BuildKeyAsync(query, ct);
+        var generation = await GetGenerationAsync(ct);
+        var key = BuildKey(query, generation);
         try
         {
             var bytes = await _cache.GetAsync(key, ct);
             if (bytes is null || bytes.Length == 0)
             {
-                return null;
+                return new SearchCacheLookup(null, generation);
             }
 
-            return JsonSerializer.Deserialize<SearchResult<JobDocument>>(bytes, JsonOptions);
+            return new SearchCacheLookup(
+                JsonSerializer.Deserialize<SearchResult<JobDocument>>(bytes, JsonOptions), generation);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Search cache GET failed for {Key}", key);
-            return null;
+            return new SearchCacheLookup(null, generation);
         }
     }
 
-    public async Task SetAsync(SearchQuery query, SearchResult<JobDocument> result, CancellationToken ct = default)
+    public async Task SetAsync(SearchQuery query, long generation, SearchResult<JobDocument> result, CancellationToken ct = default)
     {
-        var key = await BuildKeyAsync(query, ct);
+        // The generation comes from the read that preceded the query, not a fresh read: a job
+        // deleted while Elasticsearch was being queried has bumped the counter since, and the
+        // result written here may still contain it.
+        var key = BuildKey(query, generation);
         try
         {
             var bytes = JsonSerializer.SerializeToUtf8Bytes(result, JsonOptions);
@@ -98,11 +103,8 @@ public class RedisSearchCache : ISearchCache
         }
     }
 
-    private async Task<string> BuildKeyAsync(SearchQuery query, CancellationToken ct)
-    {
-        var generation = await GetGenerationAsync(ct);
-        return $"search:g{generation}:{BuildKeyHash(query)}";
-    }
+    private static string BuildKey(SearchQuery query, long generation) =>
+        $"search:g{generation}:{BuildKeyHash(query)}";
 
     private async Task<long> GetGenerationAsync(CancellationToken ct)
     {

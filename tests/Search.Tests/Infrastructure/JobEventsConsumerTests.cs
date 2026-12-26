@@ -522,10 +522,10 @@ public class JobEventsConsumerTests
             return Task.CompletedTask;
         }
 
-        public Task<SearchResult<JobDocument>?> GetAsync(SearchQuery query, CancellationToken ct = default) =>
-            Task.FromResult<SearchResult<JobDocument>?>(null);
+        public Task<SearchCacheLookup> GetAsync(SearchQuery query, CancellationToken ct = default) =>
+            Task.FromResult(new SearchCacheLookup(null, 0));
 
-        public Task SetAsync(SearchQuery query, SearchResult<JobDocument> result, CancellationToken ct = default) =>
+        public Task SetAsync(SearchQuery query, long generation, SearchResult<JobDocument> result, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 }

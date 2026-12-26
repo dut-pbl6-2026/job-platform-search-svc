@@ -126,6 +126,30 @@ public class SearchEndpointsTests : IClassFixture<ApiTestFactory>
             Times.Never);
     }
 
+    [Theory]
+    [InlineData(55, HttpStatusCode.OK)]          // last page reported for size 9 (offset 495)
+    [InlineData(56, HttpStatusCode.BadRequest)]  // offset 504
+    [InlineData(300_000_000, HttpStatusCode.BadRequest)] // page * size overflows int
+    public async Task SearchJobs_WebPageSize_ServesExactlyTheReportedPages(int page, HttpStatusCode expected)
+    {
+        var mockSearchService = new Mock<ISearchService>();
+        mockSearchService
+            .Setup(s => s.SearchJobsAsync(It.IsAny<SearchQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SearchResult<JobDocument>.Empty(page, 9));
+
+        var client = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton(mockSearchService.Object);
+            });
+        }).CreateClient();
+
+        var response = await client.GetAsync($"/api/search/jobs?page={page}&size=9");
+
+        response.StatusCode.Should().Be(expected);
+    }
+
     [Fact]
     public async Task SearchJobs_WithValidParams_ReturnsMatchingJobs()
     {

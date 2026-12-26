@@ -101,8 +101,9 @@ public class SearchCacheTests
         var result = SearchResult<JobDocument>.Create(
             new[] { new JobDocument { Id = "j1", Title = "QA Engineer" } }, 1, 0, 20);
 
-        await cache.SetAsync(query, result);
-        var cached = await cache.GetAsync(query);
+        var miss = await cache.GetAsync(query);
+        await cache.SetAsync(query, miss.Generation, result);
+        var cached = (await cache.GetAsync(query)).Result;
 
         cached.Should().NotBeNull();
         cached!.Total.Should().Be(1);
@@ -114,7 +115,7 @@ public class SearchCacheTests
     {
         var cache = CreateCache();
 
-        var cached = await cache.GetAsync(new SearchQuery(Keyword: "nope", Page: 0, Size: 20));
+        var cached = (await cache.GetAsync(new SearchQuery(Keyword: "nope", Page: 0, Size: 20))).Result;
 
         cached.Should().BeNull();
     }
@@ -127,11 +128,30 @@ public class SearchCacheTests
         var result = SearchResult<JobDocument>.Create(
             new[] { new JobDocument { Id = "j1", Title = "Stale Engineer" } }, 1, 0, 20);
 
-        await cache.SetAsync(query, result);
-        (await cache.GetAsync(query)).Should().NotBeNull();
+        var miss = await cache.GetAsync(query);
+        await cache.SetAsync(query, miss.Generation, result);
+        (await cache.GetAsync(query)).Result.Should().NotBeNull();
 
         await cache.InvalidateJobAsync("j1");
 
-        (await cache.GetAsync(query)).Should().BeNull();
+        (await cache.GetAsync(query)).Result.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Set_AfterJobInvalidatedDuringQuery_ShouldNotServeStaleResult()
+    {
+        // A job is deleted while the endpoint is querying Elasticsearch: the result it
+        // then caches may still hold that job, so it must not be served afterwards.
+        var cache = CreateCache();
+        var query = new SearchQuery(Keyword: "race", Page: 0, Size: 20);
+        var stale = SearchResult<JobDocument>.Create(
+            new[] { new JobDocument { Id = "j1", Title = "Deleted Engineer" } }, 1, 0, 20);
+
+        var miss = await cache.GetAsync(query);
+        miss.Result.Should().BeNull();
+        await cache.InvalidateJobAsync("j1");
+        await cache.SetAsync(query, miss.Generation, stale);
+
+        (await cache.GetAsync(query)).Result.Should().BeNull();
     }
 }

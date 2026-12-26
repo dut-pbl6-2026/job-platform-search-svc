@@ -23,6 +23,13 @@ public record SearchQuery(
     public const string SkillOpAnd = "and";
     public const string SkillOpOr = "or";
 
+    /// <summary>
+    /// Largest offset (page * size) the search endpoint serves; deeper pages return 400
+    /// (PERF-02: avoid deep from+size paging). <see cref="SearchResult{T}.Create"/> reports
+    /// only the pages under this cap.
+    /// </summary>
+    public const int MaxOffset = 500;
+
     /// <summary>True when the job must have every requested skill (skillOp=and).</summary>
     public bool MatchAllSkills =>
         string.Equals(SkillOp?.Trim(), SkillOpAnd, StringComparison.OrdinalIgnoreCase);
