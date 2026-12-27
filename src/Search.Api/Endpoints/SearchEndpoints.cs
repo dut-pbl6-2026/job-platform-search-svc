@@ -9,6 +9,10 @@ public static class SearchEndpoints
 {
     private const int MaxSemanticQueryLength = 500;
     private const int MaxSemanticSize = 20;
+    private const int MaxKeywordLength = 200;
+    private const int MaxLocationLength = 100;
+    private const int MaxCsvItems = 20;
+    private const int MaxCsvItemLength = 50;
 
     public static void MapSearchEndpoints(this IEndpointRouteBuilder app)
     {
@@ -71,6 +75,36 @@ public static class SearchEndpoints
                     Status = StatusCodes.Status400BadRequest,
                     Title = "Invalid region",
                     Detail = "region must be 'north', 'central' or 'south'."
+                });
+            }
+
+            if (q is not null && q.Length > MaxKeywordLength)
+            {
+                return Results.BadRequest(new ProblemDetails
+                {
+                    Status = StatusCodes.Status400BadRequest,
+                    Title = "Query too long",
+                    Detail = $"Query parameter 'q' must be at most {MaxKeywordLength} characters."
+                });
+            }
+
+            if (location is not null && location.Length > MaxLocationLength)
+            {
+                return Results.BadRequest(new ProblemDetails
+                {
+                    Status = StatusCodes.Status400BadRequest,
+                    Title = "Location too long",
+                    Detail = $"Location parameter must be at most {MaxLocationLength} characters."
+                });
+            }
+
+            if (ExceedsCsvBounds(skills) || ExceedsCsvBounds(employmentType) || ExceedsCsvBounds(experienceLevel))
+            {
+                return Results.BadRequest(new ProblemDetails
+                {
+                    Status = StatusCodes.Status400BadRequest,
+                    Title = "Filter too large",
+                    Detail = $"Each CSV filter accepts at most {MaxCsvItems} values of up to {MaxCsvItemLength} characters each."
                 });
             }
 
@@ -197,6 +231,16 @@ public static class SearchEndpoints
                 });
             }
 
+            if (q.Length > MaxKeywordLength)
+            {
+                return Results.BadRequest(new ProblemDetails
+                {
+                    Status = StatusCodes.Status400BadRequest,
+                    Title = "Query too long",
+                    Detail = $"Query parameter 'q' must be at most {MaxKeywordLength} characters."
+                });
+            }
+
             var suggestions = await searchService.SuggestAsync(q, limit, cancellationToken);
             return Results.Ok(suggestions);
         })
@@ -204,5 +248,14 @@ public static class SearchEndpoints
         .WithSummary("Get autocomplete suggestions for jobs")
         .Produces<IReadOnlyList<string>>(StatusCodes.Status200OK)
         .ProducesProblem(StatusCodes.Status400BadRequest);
+    }
+
+    private static bool ExceedsCsvBounds(string? csv)
+    {
+        if (string.IsNullOrWhiteSpace(csv))
+            return false;
+
+        var items = SearchQuery.SplitCsv(csv);
+        return items.Count > MaxCsvItems || items.Any(item => item.Length > MaxCsvItemLength);
     }
 }
