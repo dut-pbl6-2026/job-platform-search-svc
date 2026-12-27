@@ -48,10 +48,10 @@ public class VietnamRegionsTests
     [Fact]
     public void EachRegion_ListsCurrentProvincesAndOldNames()
     {
-        // 15 + 10 old names; 11 + 8; 8 + 11 plus five ways of writing Hồ Chí Minh and Vũng Tàu.
+        // 15 + 10 old names; 11 + 8; 8 + 11 plus seven more ways of writing Hồ Chí Minh and Vũng Tàu.
         Names(VietnamRegions.North).Should().HaveCount(25);
         Names(VietnamRegions.Central).Should().HaveCount(19);
-        Names(VietnamRegions.South).Should().HaveCount(24);
+        Names(VietnamRegions.South).Should().HaveCount(27);
     }
 
     [Fact]
@@ -77,6 +77,42 @@ public class VietnamRegionsTests
     {
         VietnamRegions.PlacesIn(region).Should().ContainSingle(p => p.Name == province)
             .Which.NotWithin.Should().Be(street);
+    }
+
+    [Theory]
+    [InlineData("Hồ Chí Minh")]
+    [InlineData("ho chi minh")]
+    [InlineData("TP. Hồ Chí Minh")]
+    [InlineData("TP.Hồ Chí Minh")]
+    [InlineData("Thành phố Hồ Chí Minh")]
+    [InlineData("Ho Chi Minh City")]
+    [InlineData("TP.HCM")]
+    [InlineData(" tp hcm ")]
+    [InlineData("TPHCM")]
+    [InlineData("HCMC")]
+    [InlineData("Sài Gòn")]
+    [InlineData("saigon")]
+    public void IsHoChiMinh_AnySpelling_IsTrue(string location)
+    {
+        VietnamRegions.IsHoChiMinh(location).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    [InlineData("TP.")]
+    [InlineData("Hà Nội")]
+    [InlineData("Quận 1, TP.HCM")]
+    [InlineData("Đường Hồ Chí Minh")]
+    public void IsHoChiMinh_BlankOrOtherText_IsFalse(string? location)
+    {
+        VietnamRegions.IsHoChiMinh(location).Should().BeFalse();
+    }
+
+    [Fact]
+    public void HoChiMinhSpellings_AreAllRecognised()
+    {
+        VietnamRegions.HoChiMinhSpellings.Should().OnlyContain(s => VietnamRegions.IsHoChiMinh(s));
     }
 
     [Fact]

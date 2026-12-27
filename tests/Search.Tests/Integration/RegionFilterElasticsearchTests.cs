@@ -25,6 +25,12 @@ public sealed class ElasticsearchFactAttribute : FactAttribute
     }
 }
 
+/// <summary>The <see cref="TheoryAttribute"/> counterpart of <see cref="ElasticsearchFactAttribute"/>.</summary>
+public sealed class ElasticsearchTheoryAttribute : TheoryAttribute
+{
+    public ElasticsearchTheoryAttribute() => Skip = new ElasticsearchFactAttribute().Skip;
+}
+
 public sealed class RegionFilterElasticsearchTests : IAsyncLifetime
 {
     // One job per location. The street rows hold a province name that must not count.
@@ -37,6 +43,7 @@ public sealed class RegionFilterElasticsearchTests : IAsyncLifetime
         "Xa lộ Hà Nội, Hồ Chí Minh",
         "Nguyễn Huệ, Quận 1, Hồ Chí Minh",
         "Nguyễn Huệ, Huế",
+        "TP.Hồ Chí Minh", "TP HCM", "TPHCM", "Ho Chi Minh City, Vietnam", "Sài Gòn", "Saigon", "HCMC",
         "Remote",
     ];
 
@@ -104,7 +111,8 @@ public sealed class RegionFilterElasticsearchTests : IAsyncLifetime
         (await LocationsFound(new SearchQuery(Region: VietnamRegions.South)))
             .Should().BeEquivalentTo(
                 "Hồ Chí Minh", "Quận 1, TP.HCM", "Bình Dương",
-                "Điện Biên Phủ, Hồ Chí Minh", "Xa lộ Hà Nội, Hồ Chí Minh", "Nguyễn Huệ, Quận 1, Hồ Chí Minh");
+                "Điện Biên Phủ, Hồ Chí Minh", "Xa lộ Hà Nội, Hồ Chí Minh", "Nguyễn Huệ, Quận 1, Hồ Chí Minh",
+                "TP.Hồ Chí Minh", "TP HCM", "TPHCM", "Ho Chi Minh City, Vietnam", "Sài Gòn", "Saigon", "HCMC");
     }
 
     [ElasticsearchFact]
@@ -113,5 +121,30 @@ public sealed class RegionFilterElasticsearchTests : IAsyncLifetime
         // Both rows contain "Nguyễn Huệ"; only one is in Huế.
         (await LocationsFound(new SearchQuery(Location: "Nguyễn Huệ", Region: VietnamRegions.Central)))
             .Should().BeEquivalentTo("Nguyễn Huệ, Huế");
+    }
+
+    [ElasticsearchTheory]
+    [InlineData("Hồ Chí Minh")]
+    [InlineData("TP. Hồ Chí Minh")]
+    [InlineData("Thành phố Hồ Chí Minh")]
+    [InlineData("TP.HCM")]
+    [InlineData("tphcm")]
+    [InlineData("HCM")]
+    [InlineData("Sài Gòn")]
+    [InlineData("Ho Chi Minh City")]
+    public async Task Location_AnySpellingOfHoChiMinh_FindsJobsWrittenInEveryOther(string location)
+    {
+        (await LocationsFound(new SearchQuery(Location: location)))
+            .Should().BeEquivalentTo(
+                "Hồ Chí Minh", "Quận 1, TP.HCM", "Điện Biên Phủ, Hồ Chí Minh", "Xa lộ Hà Nội, Hồ Chí Minh",
+                "Nguyễn Huệ, Quận 1, Hồ Chí Minh", "TP.Hồ Chí Minh", "TP HCM", "TPHCM",
+                "Ho Chi Minh City, Vietnam", "Sài Gòn", "Saigon", "HCMC");
+    }
+
+    [ElasticsearchFact]
+    public async Task Location_OtherPlace_IsStillAnExactPhrase()
+    {
+        (await LocationsFound(new SearchQuery(Location: "Đà Nẵng"))).Should().BeEquivalentTo("Đà Nẵng");
+        (await LocationsFound(new SearchQuery(Location: "Quận 1, TP.HCM"))).Should().BeEquivalentTo("Quận 1, TP.HCM");
     }
 }

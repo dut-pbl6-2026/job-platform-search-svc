@@ -190,6 +190,32 @@ public class ElasticsearchServiceQueryTests
         RegionClause(filters);
     }
 
+    [Theory]
+    [InlineData("TP.HCM")]
+    [InlineData("Thành phố Hồ Chí Minh")]
+    [InlineData("  sai gon ")]
+    public async Task Location_SpellingOfHoChiMinh_MatchesAnyOfItsSpellings(string location)
+    {
+        var filters = await SentFilters(new SearchQuery(Location: location));
+
+        var any = Clauses(filters, "bool").Should().ContainSingle().Subject;
+        any.GetProperty("minimum_should_match").GetRawText().Trim('"').Should().Be("1");
+        Items(any.GetProperty("should"))
+            .Select(s => s.GetProperty("match_phrase").GetProperty("location").GetProperty("query").GetString())
+            .Should().Equal(VietnamRegions.HoChiMinhSpellings);
+    }
+
+    [Theory]
+    [InlineData("Đà Nẵng")]
+    [InlineData("Quận 1, TP.HCM")]
+    public async Task Location_AnyOtherText_IsOneExactPhrase(string location)
+    {
+        var filters = await SentFilters(new SearchQuery(Location: location));
+
+        Clauses(filters, "match_phrase").Should().ContainSingle()
+            .Which.GetProperty("location").GetProperty("query").GetString().Should().Be(location);
+    }
+
     [Fact]
     public async Task Region_AlsoFiltersTheVectorSearch()
     {
