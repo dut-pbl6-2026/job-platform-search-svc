@@ -315,19 +315,15 @@ public class ElasticsearchService : ISearchService
     {
         var filters = new List<Query>();
 
-        // Location filter — MatchPhrase for exact phrase matching (SRS SEARCH-01-03). Ho Chi Minh City is
-        //    written many ways, so any spelling of it finds the jobs that use another one.
-        if (VietnamRegions.IsHoChiMinh(query.Location))
+        // Location filter — MatchPhrase for exact phrase matching (SRS SEARCH-01-03), on any of the ways
+        //    the place is written, so "TP. Đà Nẵng" and "Đà Nẵng" find the same jobs.
+        if (!string.IsNullOrWhiteSpace(query.Location))
         {
             filters.Add(Query.Bool(new BoolQuery
             {
-                Should = VietnamRegions.HoChiMinhSpellings.Select(LocationPhrase).ToArray(),
+                Should = VietnamRegions.LocationNames(query.Location).Select(LocationPhrase).ToArray(),
                 MinimumShouldMatch = 1,
             }));
-        }
-        else if (!string.IsNullOrWhiteSpace(query.Location))
-        {
-            filters.Add(LocationPhrase(query.Location.Trim()));
         }
 
         // Region filter: the location must name one of the region's places (VietnamRegions).

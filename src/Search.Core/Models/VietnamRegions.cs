@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Search.Core.Models;
 
@@ -19,7 +20,7 @@ public sealed record RegionPlace(string Name, string? NotWithin = null);
 /// jobs may still use them; a former province is in the region it lies in geographically.
 /// The central region includes the Central Highlands. Thanh Hóa and Nghệ An are central.
 /// </remarks>
-public static class VietnamRegions
+public static partial class VietnamRegions
 {
     public const string North = "north";
     public const string Central = "central";
@@ -64,6 +65,9 @@ public static class VietnamRegions
         new("Hải Dương"),
         new("Hà Nam"),
         new("Nam Định"),
+        // Joined "TP.": one word to the ICU tokenizer, so the bare name does not match it.
+        new("TP.Hà Nội"),
+        new("TP.Hải Phòng"),
     ];
 
     private static readonly IReadOnlyList<RegionPlace> CentralPlaces =
@@ -89,6 +93,9 @@ public static class VietnamRegions
         new("Bình Thuận"),
         new("Kon Tum"),
         new("Đắk Nông"),
+        // Joined "TP.": one word to the ICU tokenizer, so the bare name does not match it.
+        new("TP.Đà Nẵng"),
+        new("TP.Huế"),
     ];
 
     private static readonly IReadOnlyList<RegionPlace> SouthPlaces =
@@ -116,6 +123,8 @@ public static class VietnamRegions
         new("Kiên Giang"),
         // Another spelling
         new("Vũng Tàu"),
+        // Joined "TP.": one word to the ICU tokenizer, so the bare name does not match it.
+        new("TP.Cần Thơ"),
     ];
 
     /// <summary>
@@ -137,7 +146,39 @@ public static class VietnamRegions
         return name is "hochiminh" or "hochiminhcity" or "hcm" or "hcmc" or "saigon";
     }
 
-    /// <summary>"TP. Hồ Chí Minh" → "tphochiminh".</summary>
+    /// <summary>
+    /// The phrases to look for in a job's location when a visitor types <paramref name="location"/>: the name
+    /// without its "TP." / "Thành phố" / "Tỉnh", which also finds jobs that write the prefix as a separate
+    /// word, and the joined "TP.Đà Nẵng", which the ICU tokenizer reads as the words "TP.Đà" and "Nẵng".
+    /// </summary>
+    public static IReadOnlyList<string> LocationNames(string location)
+    {
+        if (IsHoChiMinh(location))
+        {
+            return HoChiMinhSpellings;
+        }
+
+        var name = WithoutPrefix(location.Trim().Normalize(NormalizationForm.FormC));
+        return [name, $"TP.{name}"];
+    }
+
+    private static string WithoutPrefix(string location)
+    {
+        var match = AdministrativePrefix().Match(location);
+        var name = location[match.Length..];
+
+        // Typed without accents, "tinh" is also the first word of towns such as Tịnh Biên.
+        return match.Groups["unaccentedTinh"].Success && !IsProvince(name) ? location : name;
+    }
+
+    private static bool IsProvince(string name) =>
+        Values.SelectMany(PlacesIn).Any(place => LettersOnly(place.Name) == LettersOnly(name));
+
+    [GeneratedRegex(@"^(?:th[àa]nh\s+ph[ốo]\s+|tp\s*\.\s*|tp\s+|tỉnh\s+|(?<unaccentedTinh>tinh\s+))(?=\S)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AdministrativePrefix();
+
+    /// <summary>"TP. Hồ Chí Minh" → "tphochiminh", "Đắk Lắk" → "daklak".</summary>
     private static string LettersOnly(string? value)
     {
         var letters = new StringBuilder();
@@ -146,7 +187,9 @@ public static class VietnamRegions
             // FormD splits an accented letter into the letter and its marks, which are not letters.
             if (char.IsLetterOrDigit(c))
             {
-                letters.Append(char.ToLower(c, CultureInfo.InvariantCulture));
+                // FormD leaves "đ" whole: it is a letter of its own, not "d" and a mark.
+                var lower = char.ToLower(c, CultureInfo.InvariantCulture);
+                letters.Append(lower == 'đ' ? 'd' : lower);
             }
         }
 

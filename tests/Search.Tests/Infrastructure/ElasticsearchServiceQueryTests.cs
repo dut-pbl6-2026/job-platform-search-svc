@@ -64,6 +64,15 @@ public class ElasticsearchServiceQueryTests
     }
 
     // The region filter travels as a wrapper query (base64 JSON): a bool with one "should" per place name.
+    private static string?[] LocationPhrases(JsonElement filters)
+    {
+        var any = Clauses(filters, "bool").Should().ContainSingle().Subject;
+        any.GetProperty("minimum_should_match").GetRawText().Trim('"').Should().Be("1");
+        return Items(any.GetProperty("should"))
+            .Select(s => s.GetProperty("match_phrase").GetProperty("location").GetProperty("query").GetString())
+            .ToArray();
+    }
+
     private static JsonElement RegionClause(JsonElement filters) =>
         Unwrap(Clauses(filters, "wrapper").Single()).GetProperty("bool");
 
@@ -186,34 +195,20 @@ public class ElasticsearchServiceQueryTests
     {
         var filters = await SentFilters(new SearchQuery(Location: "Quận 1", Region: "south"));
 
-        Clauses(filters, "match_phrase").Should().ContainSingle();
+        LocationPhrases(filters).Should().Contain("Quận 1");
         RegionClause(filters);
     }
 
     [Theory]
     [InlineData("TP.HCM")]
-    [InlineData("Thành phố Hồ Chí Minh")]
     [InlineData("  sai gon ")]
-    public async Task Location_SpellingOfHoChiMinh_MatchesAnyOfItsSpellings(string location)
+    [InlineData("Thành phố Đà Nẵng")]
+    [InlineData("Quận 1")]
+    public async Task Location_IsOnePhrasePerName_AnyOfWhichMatches(string location)
     {
         var filters = await SentFilters(new SearchQuery(Location: location));
 
-        var any = Clauses(filters, "bool").Should().ContainSingle().Subject;
-        any.GetProperty("minimum_should_match").GetRawText().Trim('"').Should().Be("1");
-        Items(any.GetProperty("should"))
-            .Select(s => s.GetProperty("match_phrase").GetProperty("location").GetProperty("query").GetString())
-            .Should().Equal(VietnamRegions.HoChiMinhSpellings);
-    }
-
-    [Theory]
-    [InlineData("Đà Nẵng")]
-    [InlineData("Quận 1, TP.HCM")]
-    public async Task Location_AnyOtherText_IsOneExactPhrase(string location)
-    {
-        var filters = await SentFilters(new SearchQuery(Location: location));
-
-        Clauses(filters, "match_phrase").Should().ContainSingle()
-            .Which.GetProperty("location").GetProperty("query").GetString().Should().Be(location);
+        LocationPhrases(filters).Should().Equal(VietnamRegions.LocationNames(location));
     }
 
     [Fact]
