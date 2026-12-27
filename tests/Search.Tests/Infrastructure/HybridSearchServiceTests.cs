@@ -101,8 +101,8 @@ public class HybridSearchServiceTests
                             && term.TryGetProperty("category_id", out var cat)
                             && cat.GetProperty("value").GetString() == "it").Should().BeTrue();
         filterList
-            .Single(f => f.TryGetProperty("match_phrase", out _))
-            .GetProperty("match_phrase").GetProperty("location").GetProperty("query").GetString()
+            .Single(f => f.TryGetProperty("bool", out _))
+            .GetProperty("bool").GetProperty("should")[0].GetProperty("match_phrase").GetProperty("location").GetProperty("query").GetString()
             .Should().Be("Hà Nội");
 
         // The vector itself must never be returned to the caller.

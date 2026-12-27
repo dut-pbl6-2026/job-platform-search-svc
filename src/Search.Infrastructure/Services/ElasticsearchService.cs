@@ -315,13 +315,15 @@ public class ElasticsearchService : ISearchService
     {
         var filters = new List<Query>();
 
-        // Location filter — MatchPhrase for exact phrase matching (SRS SEARCH-01-03)
+        // Location filter — MatchPhrase for exact phrase matching (SRS SEARCH-01-03), on any of the ways
+        //    the place is written, so "TP. Đà Nẵng" and "Đà Nẵng" find the same jobs.
         if (!string.IsNullOrWhiteSpace(query.Location))
         {
-            filters.Add(new MatchPhraseQuery(Infer.Field<JobDocument>(f => f.Location))
+            filters.Add(Query.Bool(new BoolQuery
             {
-                Query = query.Location.Trim()
-            });
+                Should = VietnamRegions.LocationNames(query.Location).Select(LocationPhrase).ToArray(),
+                MinimumShouldMatch = 1,
+            }));
         }
 
         // Region filter: the location must name one of the region's places (VietnamRegions).
@@ -423,6 +425,9 @@ public class ElasticsearchService : ISearchService
 
         return filters;
     }
+
+    private static Query LocationPhrase(string place) =>
+        new MatchPhraseQuery(Infer.Field<JobDocument>(f => f.Location)) { Query = place };
 
     // JSON name of JobDocument.Location. The region clause is raw JSON, so the client cannot infer it.
     private const string LocationField = "location";
